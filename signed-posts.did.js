@@ -76,6 +76,8 @@
   }
   function replaceBadgeTokens(postId, token) {
     if (!token) return;
+    var i18n = (typeof wppgpsData !== 'undefined' && wppgpsData.i18n) ? wppgpsData.i18n : {};
+    var initialBadgeText = i18n.signedKeyId || 'Signed - KeyID: ';
     var walker = document.createTreeWalker(
       document.body,
       NodeFilter.SHOW_TEXT,
@@ -100,7 +102,7 @@
           '<span class="wppgps-author-badge" data-post-id="' + String(postId) + '">' +
           '<span class="dashicons dashicons-shield wppgps-author-shield wppgps-author-shield--pending" aria-hidden="true"></span>' +
           '<span class="wppgps-author-fp" aria-live="polite" aria-atomic="true" hidden>' +
-          '<span class="wppgps-author-fp-text">Signed - KeyID: </span>' +
+          '<span class="wppgps-author-fp-text">' + initialBadgeText + '</span>' +
           '<span class="wppgps-author-fp-value">••••••</span>' +
           '</span>' +
           '</span>';
@@ -119,6 +121,7 @@
   }
   function setBadgeState(state, keyText) {
     var postId = (typeof wppgpsData !== 'undefined' && wppgpsData.postId) ? wppgpsData.postId : 0;
+    var i18n = (typeof wppgpsData !== 'undefined' && wppgpsData.i18n) ? wppgpsData.i18n : {};
     var badge = document.querySelector('.wppgps-author-badge[data-post-id="' + postId + '"]');
     if (!badge) return;
     var shield = badge.querySelector('.wppgps-author-shield');
@@ -129,17 +132,17 @@
     shield.classList.remove('wppgps-author-shield--pending','wppgps-author-shield--valid','wppgps-author-shield--invalid','wppgps-author-shield--error');
     if (state === 'valid') {
       shield.classList.add('wppgps-author-shield--valid');
-      if (fpText) fpText.textContent = 'Signed - KeyID: ';
+      if (fpText) fpText.textContent = i18n.signedKeyId || 'Signed - KeyID: ';
       if (fpVal && keyText) fpVal.textContent = keyText;
       if (fpWrap) fpWrap.hidden = false;
     } else if (state === 'invalid') {
       shield.classList.add('wppgps-author-shield--invalid');
-      if (fpText) fpText.textContent = 'Invalid signature - KeyID: ';
+      if (fpText) fpText.textContent = i18n.invalidSigKeyId || 'Invalid signature - KeyID: ';
       if (fpVal && keyText) fpVal.textContent = keyText;
       if (fpWrap) fpWrap.hidden = false;
     } else if (state === 'error') {
       shield.classList.add('wppgps-author-shield--error');
-      if (fpText) fpText.textContent = 'Verification error: ';
+      if (fpText) fpText.textContent = i18n.verificationError || 'Verification error: ';
       if (fpVal && keyText) fpVal.textContent = keyText;
       if (fpWrap) fpWrap.hidden = false;
     } else {
@@ -286,6 +289,7 @@
   // --- Main init ---
   function init() {
     var cfg = (typeof wppgpsData !== 'undefined') ? wppgpsData : {};
+    var i18n = cfg.i18n || {};
     var postId = cfg.postId || 0;
     var token  = cfg.badgeToken || ('[[WPPGPS_BADGE:' + postId + ']]');
     replaceBadgeTokens(postId, token);
@@ -297,14 +301,14 @@
     }
 
     // Update method & source placeholders
-    setMethodText('Verified in your browser with DID (Ed25519 JWS)');
+    setMethodText(i18n.methodLabel || 'Verified in your browser with DID (Ed25519 JWS)');
     setSourceText(cfg.did);
 
     // Canonical message from PHP
     var message = cfg.message || '';
     var payload = new TextEncoder().encode(message);
 
-    setStatus('pgp-status-pending', '🔍 Resolving DID...');
+    setStatus('pgp-status-pending', i18n.resolvingDid || '🔍 Resolving DID...');
     setBadgeState('pending');
 
     (async function () {
@@ -312,23 +316,23 @@
         var { publicKey, sourceText, kid } = await resolvePublicKeyFromDID(cfg);
         if (sourceText) setSourceText(sourceText);
 
-        setStatus('pgp-status-pending', '🔏 Verifying signature...');
+        setStatus('pgp-status-pending', i18n.verifyingSignature || '🔏 Verifying signature...');
         var res = await verifyDetachedJWSEd25519(cfg.signature, payload, publicKey);
 
         var keyLabel = (res.kid || kid || cfg.did || '').toString();
         if (res.ok) {
-          setStatus('pgp-status-correct', '✅ VERIFICATION CORRECT');
-          setResultDetails('Valid signature. KeyID: ' + keyLabel);
+          setStatus('pgp-status-correct', i18n.verificationCorrect || '✅ VERIFICATION CORRECT');
+          setResultDetails((i18n.validSignature || 'Valid signature. KeyID: ') + keyLabel);
           setBadgeState('valid', keyLabel);
         } else {
-          setStatus('pgp-status-incorrect', '❌ VERIFICATION INCORRECT');
-          setResultDetails('Invalid signature. KeyID: ' + keyLabel);
+          setStatus('pgp-status-incorrect', i18n.verificationIncorrect || '❌ VERIFICATION INCORRECT');
+          setResultDetails((i18n.invalidSignature || 'Invalid signature. KeyID: ') + keyLabel);
           setBadgeState('invalid', keyLabel);
         }
         ensureBadgeNotInsideLinks();
       } catch (err) {
-        setStatus('pgp-status-error', '⚠️ ERROR verifying signature');
-        setResultDetails((err && err.message) ? err.message : String(err));
+        setStatus('pgp-status-error', i18n.errorVerifying || '⚠️ ERROR verifying signature');
+        setResultDetails((i18n.verificationError || 'Verification error: ') + ((err && err.message) ? err.message : String(err)));
         setBadgeState('error', (err && err.message) ? err.message : 'Error');
         ensureBadgeNotInsideLinks();
       }

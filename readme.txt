@@ -1,11 +1,11 @@
 === Signed Posts ===
 Contributors: marc4
 Tags: openpgp, did, signature, security, verification
-Requires at least: 6.0
-Tested up to: 6.8
-Requires PHP: 7.0
+Requires at least: 6.9
+Tested up to: 6.9
+Requires PHP: 8.2
 Tested up to PHP: 8.3
-Stable tag: 0.4
+Stable tag: 0.5
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -32,7 +32,7 @@ Signed Posts allows authors to sign posts, assuring content integrity. Signature
 == Frequently Asked Questions ==
 
 **How do I get the content of my post to sign it?**
-Once you’ve finished your post, click the three dots in the top-right corner of the Gutenberg editor. When the options menu opens, select “Copy all blocks.” That is the content you should sign.
+Once you've finished your post, click the three dots in the top-right corner of the Gutenberg editor. When the options menu opens, select "Copy all blocks." That is the content you should sign.
 
 **Where can I host my OpenPGP public key?**
 You can host it on any service that offers direct links and allows CORS (Cross-Origin Resource Sharing) access.
@@ -60,6 +60,17 @@ In your User Profile, in the "Decentralized Identifiers (DID)" field. For `did:w
 * Used to verify Ed25519 signatures for DID.
 
 == Changelog ==
+
+= [0.5] - 2026-03-07 =
+* Updated minimum WordPress requirement to 6.9.
+* Updated minimum PHP requirement to 8.2.
+* Activation hook refactored to named function.
+* Replaced deprecated wp_http_validate_url() with wp_is_valid_url().
+* Dashicons enqueued conditionally to avoid redundant loading.
+* Added type hints and return types to all functions (PHP 8.2+).
+* Added PHPDoc blocks to all functions (WordPress-Docs standard).
+* Extracted post signature data to a cached helper function to avoid redundant meta queries.
+* Restored function_exists() guard for delete_post_meta_by_key() in uninstall handler.
 
 = [0.4] - 2025-10-08 =
 * DID support added: did:key and did:web with Ed25519 JWS (detached).
