@@ -321,11 +321,11 @@
 
         var keyLabel = (res.kid || kid || cfg.did || '').toString();
         if (res.ok) {
-          setStatus('pgp-status-correct', i18n.verificationCorrect || '✅ VERIFICATION CORRECT');
+          setStatus('pgp-status-correct', i18n.verificationCorrect || '✅ SIGNATURE VALID');
           setResultDetails((i18n.validSignature || 'Valid signature. KeyID: ') + keyLabel);
           setBadgeState('valid', keyLabel);
         } else {
-          setStatus('pgp-status-incorrect', i18n.verificationIncorrect || '❌ VERIFICATION INCORRECT');
+          setStatus('pgp-status-incorrect', i18n.verificationIncorrect || '❌ SIGNATURE INVALID');
           setResultDetails((i18n.invalidSignature || 'Invalid signature. KeyID: ') + keyLabel);
           setBadgeState('invalid', keyLabel);
         }

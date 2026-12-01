@@ -2,12 +2,11 @@
 /**
  * Plugin Name: Signed Posts
  * Plugin URI:  https://wordpress.org/plugins/signed-posts/
- * Description: Signed Posts allows authors to sign posts, assuring content integrity. Signature verification proves post-signing alteration hasn't occurred.
- * Version:     0.5
+ * Description: Attach an OpenPGP or DID signature to a post. The visitor's browser checks it against the author's published key.
+ * Version:     0.6
  * Requires at least: 6.9
- * Tested up to: 6.9
  * Requires PHP: 8.2
- * Tested up to PHP: 8.3
+ * Tested up to PHP: 8.5
  * Author:      Marc Armengou
  * Author URI:  https://www.marcarmengou.com/
  * Text Domain: signed-posts
@@ -34,7 +33,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  * @return string Normalised post content ready for signature verification.
  */
 function wppgps_normalize_post_content_for_signing( int $post_id ): string {
-	$signed_message = get_post_field( 'post_content', $post_id );
+	$signed_message = get_post_field( 'post_content', $post_id, 'raw' );
 	$signed_message = str_replace( "\r\n", "\n", $signed_message );
 	$signed_message = trim( $signed_message );
 	if ( ! empty( $signed_message ) ) {
@@ -107,13 +106,13 @@ function wppgps_get_post_signature_data( int $post_id ): array {
  */
 function wppgps_activate(): void {
 	if ( false === get_option( 'wppgps_delete_post_signatures', false ) ) {
-		add_option( 'wppgps_delete_post_signatures', '0' );
+		add_option( 'wppgps_delete_post_signatures', '0', '', false );
 	}
 	if ( false === get_option( 'wppgps_delete_user_key_urls', false ) ) {
-		add_option( 'wppgps_delete_user_key_urls', '0' );
+		add_option( 'wppgps_delete_user_key_urls', '0', '', false );
 	}
 	if ( false === get_option( 'wppgps_delete_user_did_identifiers', false ) ) {
-		add_option( 'wppgps_delete_user_did_identifiers', '0' );
+		add_option( 'wppgps_delete_user_did_identifiers', '0', '', false );
 	}
 }
 register_activation_hook( __FILE__, 'wppgps_activate' );
@@ -132,7 +131,7 @@ register_activation_hook( __FILE__, 'wppgps_activate' );
  */
 function wppgps_add_user_profile_fields( WP_User $user ): void {
 	$pgp_key_url   = (string) get_user_meta( $user->ID, 'pgp_key_url', true );
-	$readonly_attr = ( (int) $user->ID === get_current_user_id() ) ? '' : 'readonly';
+	$readonly_attr = ( get_current_user_id() === (int) $user->ID ) ? '' : 'readonly';
 	?>
 	<h2><?php esc_html_e( 'Signed Posts Settings', 'signed-posts' ); ?></h2>
 	<h3><?php esc_html_e( 'OpenPGP', 'signed-posts' ); ?></h3>
@@ -155,69 +154,74 @@ add_action( 'edit_user_profile', 'wppgps_add_user_profile_fields' );
 /**
  * Renders the Decentralized Identifier (DID) field in the user profile screen.
  *
- * The profile owner and administrators can edit the field; other users see it
- * as read-only.
+ * Only the profile owner can edit the field; other users see it as read-only.
  *
  * @param WP_User $user The user object whose profile is being displayed.
  * @return void
  */
 function wppgps_add_user_profile_fields_did( WP_User $user ): void {
-    $did           = (string) get_user_meta( $user->ID, 'did_identifier', true );
-    $readonly_attr = ( (int) $user->ID === get_current_user_id() || current_user_can( 'manage_options' ) ) ? '' : 'readonly';
-    ?>
-    <h3><?php esc_html_e( 'Decentralized Identifiers (DID)', 'signed-posts' ); ?></h3>
-    <table class="form-table" role="presentation">
-        <tr>
-            <th><label for="did_identifier"><?php esc_html_e( 'Your DID (did:key or did:web)', 'signed-posts' ); ?></label></th>
-            <td>
-                <input type="text" name="did_identifier" id="did_identifier" value="<?php echo esc_attr( $did ); ?>" class="regular-text" <?php echo esc_attr( $readonly_attr ); ?> placeholder="did:key:z6Mk... or did:web:example.com" />
-                <p class="description">
-                    <?php esc_html_e( 'Used for verifying detached JWS (Ed25519). For did:web, ensure a valid https://<host>/.well-known/did.json exists.', 'signed-posts' ); ?>
-                </p>
-            </td>
-        </tr>
-    </table>
-    <?php
-} // <--- LLAVE CORREGIDA AQUÍ
+	$did           = (string) get_user_meta( $user->ID, 'did_identifier', true );
+	$readonly_attr = ( get_current_user_id() === (int) $user->ID ) ? '' : 'readonly';
+	?>
+	<h3><?php esc_html_e( 'Decentralized Identifiers (DID)', 'signed-posts' ); ?></h3>
+	<table class="form-table" role="presentation">
+		<tr>
+			<th><label for="did_identifier"><?php esc_html_e( 'Your DID (did:key or did:web)', 'signed-posts' ); ?></label></th>
+			<td>
+				<input type="text" name="did_identifier" id="did_identifier" value="<?php echo esc_attr( $did ); ?>" class="regular-text" <?php echo esc_attr( $readonly_attr ); ?> placeholder="did:key:z6Mk... or did:web:example.com" />
+				<p class="description">
+					<?php esc_html_e( 'Used for verifying detached JWS (Ed25519). For did:web, ensure a valid https://<host>/.well-known/did.json exists.', 'signed-posts' ); ?>
+				</p>
+			</td>
+		</tr>
+	</table>
+	<?php
+}
 add_action( 'show_user_profile', 'wppgps_add_user_profile_fields_did', 11 );
 add_action( 'edit_user_profile', 'wppgps_add_user_profile_fields_did', 11 );
 
 /**
  * Saves the OpenPGP key URL and DID identifier from the user profile form.
  *
- * The OpenPGP URL can only be changed by the profile owner. The DID can be
- * changed by the profile owner or a site administrator.
+ * Both values can only be changed by the profile owner, so nobody else can
+ * swap the key that verifies someone else's posts.
  *
  * @param int $user_id The ID of the user whose profile is being saved.
  * @return void
  */
-function wppgps_save_user_profile_fields( int $user_id ): void { // <--- TIPO CORREGIDO A VOID
-    if ( ! current_user_can( 'edit_user', $user_id ) ) {
-        return;
-    }
-    if ( ! isset( $_POST['_wpnonce'] ) ) {
-        return;
-    }
-    $nonce = sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) );
-    if ( ! wp_verify_nonce( $nonce, 'update-user_' . $user_id ) ) {
-        return;
-    }
+function wppgps_save_user_profile_fields( int $user_id ): void {
+	if ( ! current_user_can( 'edit_user', $user_id ) ) {
+		return;
+	}
+	if ( ! isset( $_POST['_wpnonce'] ) ) {
+		return;
+	}
+	$nonce = sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) );
+	if ( ! wp_verify_nonce( $nonce, 'update-user_' . $user_id ) ) {
+		return;
+	}
 
-    // OpenPGP URL: only the profile owner may change it.
-    if ( (int) $user_id === get_current_user_id() && isset( $_POST['pgp_key_url'] ) ) {
-        $url = esc_url_raw( wp_unslash( $_POST['pgp_key_url'] ) );
-        if ( $url && wp_is_valid_url( $url ) ) {
-            update_user_meta( $user_id, 'pgp_key_url', $url );
-        }
-    }
+	// OpenPGP URL: only the profile owner may change it. An empty value clears it.
+	if ( get_current_user_id() === $user_id && isset( $_POST['pgp_key_url'] ) ) {
+		$raw_url = trim( sanitize_text_field( wp_unslash( $_POST['pgp_key_url'] ) ) );
+		if ( '' === $raw_url ) {
+			delete_user_meta( $user_id, 'pgp_key_url' );
+		} else {
+			// Only http(s) URLs are kept; esc_url_raw() returns '' for anything else.
+			$url = esc_url_raw( $raw_url, array( 'http', 'https' ) );
+			if ( '' !== $url ) {
+				update_user_meta( $user_id, 'pgp_key_url', $url );
+			}
+		}
+	}
 
-    // DID: profile owner or administrators may change it.
-    if ( isset( $_POST['did_identifier'] ) && ( (int) $user_id === get_current_user_id() || current_user_can( 'manage_options' ) ) ) {
-        $val = sanitize_text_field( wp_unslash( $_POST['did_identifier'] ) );
-        if ( '' === $val || preg_match( '#^did:(key|web):#', $val ) ) {
-            update_user_meta( $user_id, 'did_identifier', $val );
-        }
-    }
+	// DID: only the profile owner may change it.
+	if ( get_current_user_id() === $user_id && isset( $_POST['did_identifier'] ) ) {
+		$val = sanitize_text_field( wp_unslash( $_POST['did_identifier'] ) );
+		if ( '' === $val || preg_match( '#^did:(key|web):#', $val ) ) {
+			update_user_meta( $user_id, 'did_identifier', $val );
+		}
+	}
 }
 add_action( 'personal_options_update', 'wppgps_save_user_profile_fields' );
 add_action( 'edit_user_profile_update', 'wppgps_save_user_profile_fields' );
@@ -232,10 +236,9 @@ add_action( 'edit_user_profile_update', 'wppgps_save_user_profile_fields' );
  * Only visible to administrators (manage_options capability). The checkboxes
  * control which plugin data is deleted when the plugin is uninstalled.
  *
- * @param WP_User $user The user object whose profile is being displayed.
  * @return void
  */
-function wppgps_render_cleanup_checkboxes( WP_User $user ): void {
+function wppgps_render_cleanup_checkboxes(): void {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
@@ -284,10 +287,9 @@ add_action( 'edit_user_profile', 'wppgps_render_cleanup_checkboxes', 20 );
  * defaults to '0' (preserve data) when its checkbox is not present in the
  * POST data.
  *
- * @param int $user_id The ID of the user whose profile form was submitted.
  * @return void
  */
-function wppgps_save_cleanup_checkboxes( int $user_id ): void {
+function wppgps_save_cleanup_checkboxes(): void {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return;
 	}
@@ -295,9 +297,9 @@ function wppgps_save_cleanup_checkboxes( int $user_id ): void {
 	if ( ! $nonce || ! wp_verify_nonce( $nonce, 'wppgps_cleanup_save' ) ) {
 		return;
 	}
-	update_option( 'wppgps_delete_post_signatures', isset( $_POST['wppgps_delete_post_signatures'] ) ? '1' : '0' );
-	update_option( 'wppgps_delete_user_key_urls', isset( $_POST['wppgps_delete_user_key_urls'] ) ? '1' : '0' );
-	update_option( 'wppgps_delete_user_did_identifiers', isset( $_POST['wppgps_delete_user_did_identifiers'] ) ? '1' : '0' );
+	update_option( 'wppgps_delete_post_signatures', isset( $_POST['wppgps_delete_post_signatures'] ) ? '1' : '0', false );
+	update_option( 'wppgps_delete_user_key_urls', isset( $_POST['wppgps_delete_user_key_urls'] ) ? '1' : '0', false );
+	update_option( 'wppgps_delete_user_did_identifiers', isset( $_POST['wppgps_delete_user_did_identifiers'] ) ? '1' : '0', false );
 }
 add_action( 'personal_options_update', 'wppgps_save_cleanup_checkboxes' );
 add_action( 'edit_user_profile_update', 'wppgps_save_cleanup_checkboxes' );
@@ -347,6 +349,7 @@ function wppgps_metabox_callback( WP_Post $post ): void {
 	$is_author       = ( $post_author_id === $current_user_id );
 	$pgp_key_url     = (string) get_user_meta( $post_author_id, 'pgp_key_url', true );
 	$did_id          = (string) get_user_meta( $post_author_id, 'did_identifier', true );
+	$source          = ( 'openpgp' === $method ) ? $pgp_key_url : $did_id;
 	?>
 	<p>
 		<label for="wppgps_sig_method"><strong><?php esc_html_e( 'Signature method', 'signed-posts' ); ?></strong></label><br/>
@@ -358,17 +361,17 @@ function wppgps_metabox_callback( WP_Post $post ): void {
 	</p>
 	<?php
 	if ( 'openpgp' === $method && empty( $pgp_key_url ) ) {
-		echo '<p style="color: red; font-weight: bold;">⚠️ ' . esc_html__( 'ERROR: The post author has NOT configured their OpenPGP Public Key URL.', 'signed-posts' ) . '</p>';
+		echo '<p style="color: #b32d2e; font-weight: bold;">⚠️ ' . esc_html__( 'ERROR: The post author has NOT configured their OpenPGP Public Key URL.', 'signed-posts' ) . '</p>';
 		echo '<p>' . esc_html__( 'Please edit your', 'signed-posts' ) . ' <a href="' . esc_url( admin_url( 'profile.php' ) ) . '">' . esc_html__( 'User Profile', 'signed-posts' ) . '</a> ' . esc_html__( 'to add your key URL before signing.', 'signed-posts' ) . '</p>';
 	}
 	if ( ( 'did:key' === $method || 'did:web' === $method ) && empty( $did_id ) ) {
-		echo '<p style="color: #d98300; font-weight: bold;">⚠️ ' . esc_html__( 'WARNING: The post author has NOT configured a DID in their profile.', 'signed-posts' ) . '</p>';
+		echo '<p style="color: #8a5a00; font-weight: bold;">⚠️ ' . esc_html__( 'WARNING: The post author has NOT configured a DID in their profile.', 'signed-posts' ) . '</p>';
 	}
 	$readonly = $is_author ? '' : 'readonly';
 	?>
 	<p>
 		<strong><?php esc_html_e( 'Verification source:', 'signed-posts' ); ?></strong>
-		<code><?php echo esc_html( ( 'openpgp' === $method ? $pgp_key_url : $did_id ) ?: '—' ); ?></code>
+		<code><?php echo esc_html( '' !== $source ? $source : '—' ); ?></code>
 	</p>
 	<label for="wppgps_signature"><?php esc_html_e( 'Content signature (OpenPGP ASCII armor OR JWS compact detached, depending on method):', 'signed-posts' ); ?></label>
 	<textarea id="wppgps_signature" name="wppgps_signature" rows="8" style="width:100%;" placeholder="<?php echo ( 'openpgp' === $method ) ? esc_attr__( '-----BEGIN PGP SIGNATURE-----...', 'signed-posts' ) : esc_attr__( 'eyJhbGciOiJFZERTQSIsImI2NCI6ZmFsc2UsImtpZCI6ImRpZDp...<detached JWS>', 'signed-posts' ); ?>" <?php echo esc_attr( $readonly ); ?>><?php echo esc_textarea( $sig ); ?></textarea>
@@ -398,6 +401,9 @@ function wppgps_save_post_data( int $post_id ): int {
 	if ( defined( 'DOING_AUTOSAVE' ) && DOING_AUTOSAVE ) {
 		return $post_id;
 	}
+	if ( ! current_user_can( 'edit_post', $post_id ) ) {
+		return $post_id;
+	}
 	$post_author_id = (int) get_post_field( 'post_author', $post_id );
 	if ( get_current_user_id() !== $post_author_id ) {
 		return $post_id;
@@ -424,11 +430,53 @@ add_action( 'save_post', 'wppgps_save_post_data' );
 // -----------------------------------------------------------
 
 /**
+ * Exposes verification data to a front-end script as the global wppgpsData.
+ *
+ * An inline script is used instead of wp_localize_script() because the latter
+ * runs html_entity_decode() on every string value. Post content that contains
+ * HTML entities (for example &amp;) would then reach the browser different
+ * from what the author signed, and the verification would wrongly fail.
+ *
+ * @param string               $handle Handle of the script that consumes the data.
+ * @param array<string, mixed> $data   Data to expose.
+ * @return void
+ */
+function wppgps_add_script_data( string $handle, array $data ): void {
+	$json = wp_json_encode( $data, JSON_HEX_TAG | JSON_HEX_AMP );
+	if ( false === $json ) {
+		return;
+	}
+	wp_add_inline_script( $handle, 'window.wppgpsData = ' . $json . ';', 'before' );
+}
+
+/**
+ * Returns the translated strings used by the front-end verification scripts.
+ *
+ * @return array<string, string> Strings keyed by the names the scripts expect.
+ */
+function wppgps_get_js_strings(): array {
+	return array(
+		'signedKeyId'           => __( 'Signed - KeyID: ', 'signed-posts' ),
+		'invalidSigKeyId'       => __( 'Invalid signature - KeyID: ', 'signed-posts' ),
+		'verificationError'     => __( 'Verification error: ', 'signed-posts' ),
+		'fetchingKey'           => __( '🔍 Fetching public key...', 'signed-posts' ),
+		'resolvingDid'          => __( '🔍 Resolving DID...', 'signed-posts' ),
+		'verifyingSignature'    => __( '🔏 Verifying signature...', 'signed-posts' ),
+		'verificationCorrect'   => __( '✅ SIGNATURE VALID', 'signed-posts' ),
+		'verificationIncorrect' => __( '❌ SIGNATURE INVALID', 'signed-posts' ),
+		'validSignature'        => __( 'Valid signature. KeyID: ', 'signed-posts' ),
+		'invalidSignature'      => __( 'Invalid signature. KeyID: ', 'signed-posts' ),
+		'errorVerifying'        => __( '⚠️ ERROR verifying signature', 'signed-posts' ),
+		'methodLabel'           => __( 'Verified in your browser with DID (Ed25519 JWS)', 'signed-posts' ),
+	);
+}
+
+/**
  * Enqueues front-end styles and scripts for signature verification.
  *
  * Only runs on singular post views. Loads the appropriate verification script
  * (OpenPGP.js or DID/WebCrypto) based on the post's signature method, and
- * passes the required data to JavaScript via wp_localize_script.
+ * passes the required data to JavaScript through wppgps_add_script_data().
  *
  * @return void
  */
@@ -443,7 +491,7 @@ function wppgps_enqueue_scripts(): void {
 		return;
 	}
 
-	wp_enqueue_style( 'wppgps-styles', plugin_dir_url( __FILE__ ) . 'signed-posts.css', array(), '0.5', 'all' );
+	wp_enqueue_style( 'wppgps-styles', plugin_dir_url( __FILE__ ) . 'signed-posts.css', array(), '0.6', 'all' );
 	if ( ! wp_style_is( 'dashicons', 'enqueued' ) ) {
 		wp_enqueue_style( 'dashicons' );
 	}
@@ -451,32 +499,32 @@ function wppgps_enqueue_scripts(): void {
 	$message = wppgps_normalize_post_content_for_signing( (int) $post->ID );
 
 	if ( 'openpgp' === $data['method'] ) {
-		wp_enqueue_script( 'openpgp-js', plugin_dir_url( __FILE__ ) . 'openpgp.min.js', array(), '6.2.2', true );
-		wp_enqueue_script( 'wppgps-verifier', plugin_dir_url( __FILE__ ) . 'signed-posts.js', array( 'openpgp-js' ), '0.5', true );
-		wp_localize_script(
+		wp_enqueue_script( 'openpgp-js', plugin_dir_url( __FILE__ ) . 'openpgp.min.js', array(), '6.3.3', true );
+		wp_enqueue_script( 'wppgps-verifier', plugin_dir_url( __FILE__ ) . 'signed-posts.js', array( 'openpgp-js' ), '0.6', true );
+		wppgps_add_script_data(
 			'wppgps-verifier',
-			'wppgpsData',
 			array(
 				'postId'       => (int) $post->ID,
 				'method'       => 'openpgp',
 				'message'      => $message,
 				'signature'    => $data['signature'],
 				'publicKeyUrl' => $data['pgp_key_url'],
-				'badgeToken'   => '[[WPPGPS_BADGE:' . (int) $post->ID . ']]',
+				'badgeToken'   => wppgps_get_author_badge_token( (int) $post->ID ),
+				'i18n'         => wppgps_get_js_strings(),
 			)
 		);
 	} else {
-		wp_enqueue_script( 'wppgps-did', plugin_dir_url( __FILE__ ) . 'signed-posts.did.js', array(), '0.5', true );
-		wp_localize_script(
+		wp_enqueue_script( 'wppgps-did', plugin_dir_url( __FILE__ ) . 'signed-posts.did.js', array(), '0.6', true );
+		wppgps_add_script_data(
 			'wppgps-did',
-			'wppgpsData',
 			array(
 				'postId'     => (int) $post->ID,
 				'method'     => $data['method'],
 				'message'    => $message,
 				'signature'  => $data['signature'],
 				'did'        => $data['did_identifier'],
-				'badgeToken' => '[[WPPGPS_BADGE:' . (int) $post->ID . ']]',
+				'badgeToken' => wppgps_get_author_badge_token( (int) $post->ID ),
+				'i18n'       => wppgps_get_js_strings(),
 			)
 		);
 	}
@@ -508,10 +556,10 @@ function wppgps_append_signature_block( string $content ): string {
 		<div id="pgp-signature-block" class="pgp-signature-block">
 			<div class="pgp-header">
 				<h3 class="pgp-title">' . esc_html__( 'Status of the Signature', 'signed-posts' ) . '</h3>
-				<span class="pgp-icon">🔒</span>
+				<span class="pgp-icon" aria-hidden="true">🔒</span>
 			</div>
 			<div class="pgp-content">
-				<div id="pgp-verification-result" class="pgp-status-container">
+				<div id="pgp-verification-result" class="pgp-status-container" role="status">
 					<span class="pgp-status-text pgp-status-pending">' . esc_html__( 'Starting verification...', 'signed-posts' ) . '</span>
 				</div>
 				<div class="pgp-details">
@@ -527,6 +575,7 @@ function wppgps_append_signature_block( string $content ): string {
 						<span class="pgp-detail-label">' . esc_html__( 'Result:', 'signed-posts' ) . '</span>
 						<span id="pgp-result-details" class="pgp-detail-value"></span>
 					</p>
+						<p class="pgp-note">' . esc_html__( 'The browser compares the post text stored on this site with the signature and the public key published by the author.', 'signed-posts' ) . '</p>
 				</div>
 			</div>
 		</div>
@@ -543,8 +592,10 @@ add_filter( 'the_content', 'wppgps_append_signature_block' );
 /**
  * Determines whether the author badge should be appended to author output.
  *
- * Returns true only on singular post views where the post has a signature and
- * the author has the required identity configured (OpenPGP URL or DID).
+ * Returns true only on singular post views, for the post being displayed (not
+ * for other posts listed on the page, such as related or latest posts), when
+ * the post has a signature and the author has the required identity
+ * configured (OpenPGP URL or DID).
  *
  * @return bool True if the badge should be appended; false otherwise.
  */
@@ -553,7 +604,7 @@ function wppgps_should_append_badge(): bool {
 		return false;
 	}
 	global $post;
-	if ( ! $post ) {
+	if ( ! $post || get_queried_object_id() !== (int) $post->ID ) {
 		return false;
 	}
 	$data = wppgps_get_post_signature_data( (int) $post->ID );
@@ -591,7 +642,29 @@ function wppgps_append_badge_to_output( string $output ): string {
 	return $output . wppgps_get_author_badge_token( (int) $post->ID );
 }
 
+/**
+ * Removes the badge token from the title attribute of the author posts link.
+ *
+ * WordPress builds that attribute from get_the_author(), so the token would
+ * otherwise show up in the tooltip. The token in the link text is left in place
+ * and is replaced by the front-end script.
+ *
+ * @param string $link The author posts link HTML.
+ * @return string The link HTML without the token in its title attribute.
+ */
+function wppgps_strip_badge_token_from_title( string $link ): string {
+	$processor = new WP_HTML_Tag_Processor( $link );
+	while ( $processor->next_tag( 'a' ) ) {
+		$title = $processor->get_attribute( 'title' );
+		if ( is_string( $title ) && 1 === preg_match( '/\[\[WPPGPS_BADGE:\d+\]\]/', $title ) ) {
+			$processor->set_attribute( 'title', preg_replace( '/\[\[WPPGPS_BADGE:\d+\]\]/', '', $title ) );
+		}
+	}
+	return $processor->get_updated_html();
+}
+
 add_filter( 'the_author_posts_link', 'wppgps_append_badge_to_output', 20 );
+add_filter( 'the_author_posts_link', 'wppgps_strip_badge_token_from_title', 30 );
 add_filter( 'the_author', 'wppgps_append_badge_to_output', 20 );
 add_filter( 'get_the_author', 'wppgps_append_badge_to_output', 20 );
 add_filter( 'get_the_author_display_name', 'wppgps_append_badge_to_output', 20 );
